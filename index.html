@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1422">
+  <meta name="description" content="Offline mobile voice wellness assistant for a desktop robot prototype">
+  <title>CarePath Robot | Voice Wellness Assistant</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#messageInput">Skip to the answer box</a>
+
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Assistant information and quick topics">
+      <div class="robot-mark" aria-hidden="true">
+        <span class="robot-eye"></span>
+        <span class="robot-eye"></span>
+        <span class="robot-mouth"></span>
+      </div>
+
+      <div class="brand">
+        <span class="brand-name">CarePath Robot</span>
+        <span class="brand-subtitle">Mobile voice wellness assistant</span>
+      </div>
+
+      <p class="sidebar-intro">
+        A phone-ready assistant that asks predefined wellness questions and suggests a safe next step.
+      </p>
+
+      <section aria-labelledby="quickTopicsTitle">
+        <h2 id="quickTopicsTitle">Choose an action</h2>
+        <div class="topic-list">
+          <button class="session-button" type="button" data-action="start-session">Start wellness check</button>
+          <button class="topic-button" type="button" data-prompt="I have a headache">Discuss a symptom</button>
+          <button class="topic-button" type="button" data-prompt="I have a question about medicine safety">Medicine safety</button>
+          <button class="topic-button" type="button" data-prompt="How should I prepare for a doctor appointment?">Prepare for an appointment</button>
+          <button class="topic-button" type="button" data-prompt="I feel anxious and need general support">Mental wellbeing</button>
+        </div>
+      </section>
+
+      <div class="privacy-note">
+        <strong>Private by design</strong>
+        This page does not upload or save chat text. Browser speech recognition may use the
+        browser provider’s voice service. Resetting or reloading removes the session.
+      </div>
+    </aside>
+
+    <main class="chat-panel" id="mainContent">
+      <header class="chat-header">
+        <div>
+          <h1>Voice wellness assistant</h1>
+          <p class="availability"><span class="availability-dot" aria-hidden="true"></span>Offline browser guidance</p>
+        </div>
+        <div class="header-actions">
+          <button class="primary-button" id="startSessionButton" type="button">Start check</button>
+          <button class="secondary-button" id="voiceToggle" type="button" aria-pressed="true">Voice on</button>
+          <button class="secondary-button" id="clearButton" type="button">Reset</button>
+        </div>
+      </header>
+
+      <section class="progress-panel" id="progressPanel" aria-label="Wellness check progress" hidden>
+        <div class="progress-copy">
+          <span id="progressLabel">Question 1 of 5</span>
+          <button class="secondary-button compact" id="endSessionButton" type="button">End check</button>
+        </div>
+        <div class="progress-track" aria-hidden="true"><div class="progress-bar" id="progressBar"></div></div>
+      </section>
+
+      <section class="emergency-banner" id="emergencyBanner" role="alert" aria-live="assertive" hidden>
+        <div>
+          <strong>Emergency help is recommended</strong>
+          <p>Call 112 now, or your local emergency number if you are elsewhere.</p>
+        </div>
+        <a class="call-link" href="tel:112">Call 112</a>
+      </section>
+
+      <section
+        class="messages"
+        id="messages"
+        role="log"
+        aria-label="Conversation"
+        aria-live="polite"
+        aria-relevant="additions"
+      ></section>
+
+      <div class="composer-wrap">
+        <form class="composer" id="chatForm" novalidate>
+          <button
+            class="voice-button"
+            id="micButton"
+            type="button"
+            aria-label="Answer using the microphone"
+            title="Answer using the microphone"
+          ><span aria-hidden="true">●</span></button>
+          <label class="sr-only" for="messageInput">Type your answer or health question</label>
+          <textarea
+            id="messageInput"
+            name="message"
+            rows="1"
+            maxlength="2000"
+            autocomplete="off"
+            placeholder="Type an answer or health question…"
+            aria-describedby="composerHelp"
+            required
+          ></textarea>
+          <button class="send-button" id="sendButton" type="submit">Send</button>
+        </form>
+        <div class="composer-meta" id="composerHelp">
+          <span id="voiceStatus">Tap the microphone or type an answer</span>
+          <span id="characterCount">0 / 2000</span>
+        </div>
+      </div>
+
+      <p class="disclaimer">
+        General wellness information only—not a diagnosis or a substitute for a qualified healthcare professional.
+      </p>
+    </main>
+  </div>
+
+  <noscript>This assistant needs JavaScript for its question flow, voice controls, and local response rules.</noscript>
+  <script src="app.js"></script>
+</body>
+</html>
