@@ -107,6 +107,13 @@ let sending = false;
 let typingRow = null;
 let voiceEnabled = "speechSynthesis" in window;
 let recognition = null;
+let recognitionStarting = false;
+let isListening = false;
+let isSpeaking = false;
+let intentionalRecognitionStop = false;
+let microphonePermissionBlocked = false;
+let autoListenTimer = null;
+let activeSpeechFinish = null;
 let wellnessSession = createEmptySession();
 
 const welcomeResponse = {
@@ -372,16 +379,16 @@ function handleGuidedInput(message) {
   return questionResponse();
 }
 
-function beginWellnessSession(addUserEntry = true) {
+async function beginWellnessSession(addUserEntry = true) {
   if (sending) return;
-  window.speechSynthesis?.cancel();
+  cancelSpeech();
   wellnessSession = { active: true, index: 0, answers: Object.create(null) };
   emergencyBanner.hidden = true;
   updateProgress();
   if (addUserEntry) addUserMessage("Start wellness check");
   const firstQuestion = questionResponse();
   addAssistantMessage(firstQuestion);
-  speakResponse(firstQuestion);
+  await speakAndResume(firstQuestion);
 }
 
 function endWellnessSession(showMessage = true) {
@@ -396,7 +403,7 @@ function endWellnessSession(showMessage = true) {
   if (showMessage) {
     addUserMessage("End wellness check");
     addAssistantMessage(ending);
-    speakResponse(ending);
+    void speakAndResume(ending);
   }
   return ending;
 }
@@ -518,6 +525,7 @@ function setSending(value) {
   micButton.disabled = value || !recognition;
   sendButton.textContent = value ? "Thinking" : "Send";
   messageInput.setAttribute("aria-busy", String(value));
+  if (value) pauseMicrophone("Microphone paused while preparing the answer");
 }
 
 function resizeInput() {
@@ -564,24 +572,118 @@ async function sendMessage(providedText = null) {
 
   hideTyping();
   addAssistantMessage(assistantResponse);
-  speakResponse(assistantResponse);
+  await speakResponse(assistantResponse);
   setSending(false);
+  resumeAutomaticListening();
   messageInput.focus();
 }
 
+function clearAutoListenTimer() {
+  if (autoListenTimer !== null) {
+    window.clearTimeout(autoListenTimer);
+    autoListenTimer = null;
+  }
+}
+
+function pauseMicrophone(statusText = "Microphone paused") {
+  clearAutoListenTimer();
+  if (recognition && (isListening || recognitionStarting)) {
+    intentionalRecognitionStop = true;
+    try {
+      if (isListening) recognition.stop();
+      else recognition.abort();
+    } catch (_error) {
+      recognitionStarting = false;
+      isListening = false;
+    }
+  }
+  if (recognition && statusText) voiceStatus.textContent = statusText;
+}
+
+function startListening() {
+  if (!recognition || sending || isSpeaking || isListening || recognitionStarting || microphonePermissionBlocked) return;
+  clearAutoListenTimer();
+  intentionalRecognitionStop = false;
+  recognitionStarting = true;
+  voiceStatus.textContent = "Starting microphone...";
+  try {
+    recognition.start();
+  } catch (_error) {
+    recognitionStarting = false;
+    voiceStatus.textContent = "Microphone is getting ready...";
+    scheduleAutomaticListening(500);
+  }
+}
+
+function scheduleAutomaticListening(delay = 300) {
+  if (!recognition || sending || isSpeaking || isListening || recognitionStarting || microphonePermissionBlocked) return;
+  clearAutoListenTimer();
+  autoListenTimer = window.setTimeout(() => {
+    autoListenTimer = null;
+    startListening();
+  }, delay);
+}
+
+function resumeAutomaticListening() {
+  if (!recognition) return;
+  if (microphonePermissionBlocked) {
+    voiceStatus.textContent = "Tap the microphone to allow access, or type an answer";
+    return;
+  }
+  voiceStatus.textContent = "Answer complete - turning microphone on...";
+  scheduleAutomaticListening();
+}
+
+function cancelSpeech() {
+  window.speechSynthesis?.cancel();
+  activeSpeechFinish?.();
+}
+
 function speakResponse(assistantResponse) {
-  if (!voiceEnabled || !("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(
-    `${assistantResponse.title}. ${assistantResponse.reply}${assistantResponse.nextAction ? `. Next step: ${assistantResponse.nextAction}` : ""}`
-  );
-  utterance.lang = navigator.language || "en-IN";
-  utterance.rate = 0.96;
-  utterance.pitch = 1.02;
-  utterance.onstart = () => robotMark?.classList.add("speaking");
-  utterance.onend = () => robotMark?.classList.remove("speaking");
-  utterance.onerror = () => robotMark?.classList.remove("speaking");
-  window.speechSynthesis.speak(utterance);
+  if (!voiceEnabled || !("speechSynthesis" in window)) return Promise.resolve();
+
+  cancelSpeech();
+  pauseMicrophone("Microphone off while CarePath is speaking");
+  isSpeaking = true;
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (activeSpeechFinish === finish) activeSpeechFinish = null;
+      isSpeaking = false;
+      robotMark?.classList.remove("speaking");
+      resolve();
+    };
+
+    activeSpeechFinish = finish;
+    const utterance = new SpeechSynthesisUtterance(
+      `${assistantResponse.title}. ${assistantResponse.reply}${assistantResponse.nextAction ? `. Next step: ${assistantResponse.nextAction}` : ""}`
+    );
+    utterance.lang = navigator.language || "en-IN";
+    utterance.rate = 0.96;
+    utterance.pitch = 1.02;
+    utterance.onstart = () => robotMark?.classList.add("speaking");
+    utterance.onend = finish;
+    utterance.onerror = finish;
+
+    try {
+      window.speechSynthesis.speak(utterance);
+    } catch (_error) {
+      finish();
+    }
+  });
+}
+
+async function speakAndResume(assistantResponse) {
+  setSending(true);
+  try {
+    await speakResponse(assistantResponse);
+  } finally {
+    setSending(false);
+    resumeAutomaticListening();
+  }
 }
 
 function toggleVoice() {
@@ -590,11 +692,13 @@ function toggleVoice() {
   voiceToggle.setAttribute("aria-pressed", String(voiceEnabled));
   voiceToggle.textContent = voiceEnabled ? "Voice on" : "Voice off";
   if (!voiceEnabled) {
-    window.speechSynthesis.cancel();
+    cancelSpeech();
+    isSpeaking = false;
     robotMark?.classList.remove("speaking");
+    resumeAutomaticListening();
   } else {
     const confirmation = response("Voice output enabled", "Future questions and suggestions will be spoken aloud.");
-    speakResponse(confirmation);
+    void speakAndResume(confirmation);
   }
 }
 
@@ -614,52 +718,67 @@ function setupSpeechRecognition() {
   recognition.maxAlternatives = 1;
 
   recognition.onstart = () => {
+    recognitionStarting = false;
+    isListening = true;
     micButton.classList.add("listening");
-    micButton.setAttribute("aria-label", "Listening—tap to stop");
-    voiceStatus.textContent = "Listening… speak your answer";
+    micButton.setAttribute("aria-label", "Microphone is on—tap to restart");
+    voiceStatus.textContent = "Microphone on—speak anytime";
   };
 
   recognition.onresult = (event) => {
     const transcript = event.results[0][0].transcript.trim();
     messageInput.value = transcript;
     resizeInput();
-    voiceStatus.textContent = `Heard: ${transcript}`;
-    sendMessage(transcript);
+    voiceStatus.textContent = `Answer received: ${transcript}`;
+    void sendMessage(transcript);
   };
 
   recognition.onerror = (event) => {
-    const friendly = event.error === "not-allowed"
-      ? "Microphone permission was not allowed—type your answer"
-      : event.error === "no-speech"
-        ? "No speech detected—try again or type your answer"
-        : "Voice input stopped—try again or type your answer";
-    voiceStatus.textContent = friendly;
+    recognitionStarting = false;
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      microphonePermissionBlocked = true;
+      voiceStatus.textContent = "Tap the microphone to allow access, or type an answer";
+    } else if (event.error === "no-speech") {
+      voiceStatus.textContent = "No speech detected—listening again…";
+    } else if (event.error !== "aborted" || !intentionalRecognitionStop) {
+      voiceStatus.textContent = "Voice input stopped—listening again…";
+    }
   };
 
   recognition.onend = () => {
+    recognitionStarting = false;
+    isListening = false;
     micButton.classList.remove("listening");
     micButton.setAttribute("aria-label", "Answer using the microphone");
-    if (voiceStatus.textContent.startsWith("Listening")) {
-      voiceStatus.textContent = "Tap the microphone or type an answer";
-    }
+    intentionalRecognitionStop = false;
+    if (sending || isSpeaking || microphonePermissionBlocked) return;
+    voiceStatus.textContent = "Microphone restarting…";
+    scheduleAutomaticListening(350);
   };
 }
 
 function toggleListening() {
   if (!recognition || sending) return;
-  if (micButton.classList.contains("listening")) recognition.stop();
-  else {
-    try {
-      recognition.start();
-    } catch (_error) {
-      voiceStatus.textContent = "Voice input is already active";
-    }
+  microphonePermissionBlocked = false;
+  if (isListening || recognitionStarting) {
+    pauseMicrophone("Restarting microphone…");
+    scheduleAutomaticListening(350);
+  } else {
+    startListening();
   }
 }
 
 function resetConversation() {
-  window.speechSynthesis?.cancel();
-  recognition?.abort();
+  clearAutoListenTimer();
+  cancelSpeech();
+  isSpeaking = false;
+  sending = false;
+  if (recognition && (isListening || recognitionStarting)) {
+    intentionalRecognitionStop = true;
+    recognition.abort();
+  }
+  isListening = false;
+  recognitionStarting = false;
   wellnessSession = createEmptySession();
   messages.replaceChildren();
   emergencyBanner.hidden = true;
@@ -667,10 +786,11 @@ function resetConversation() {
   addAssistantMessage(welcomeResponse);
   messageInput.value = "";
   voiceStatus.textContent = recognition
-    ? "Tap the microphone or type an answer"
+    ? "Starting microphone…"
     : "Microphone input unavailable—type your answer";
   resizeInput();
   messageInput.focus();
+  scheduleAutomaticListening(500);
 }
 
 chatForm.addEventListener("submit", (event) => {

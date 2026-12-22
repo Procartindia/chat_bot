@@ -48,9 +48,65 @@ const getElement = (id) => {
   return elements.get(id);
 };
 
+let recognitionInstance = null;
+
+class FakeSpeechRecognition {
+  constructor() {
+    recognitionInstance = this;
+    this.active = false;
+    this.startCount = 0;
+  }
+
+  start() {
+    if (this.active) throw new Error("Recognition already active");
+    this.active = true;
+    this.startCount += 1;
+    this.onstart?.();
+  }
+
+  stop() {
+    this.active = false;
+    this.onend?.();
+  }
+
+  abort() {
+    this.active = false;
+    this.onend?.();
+  }
+
+  emitResult(transcript) {
+    this.onresult?.({ results: [[{ transcript }]] });
+  }
+}
+
+class FakeSpeechSynthesisUtterance {
+  constructor(text) {
+    this.text = text;
+  }
+}
+
+const fakeSpeechSynthesis = {
+  current: null,
+  cancel() {
+    const utterance = this.current;
+    this.current = null;
+    utterance?.onerror?.();
+  },
+  speak(utterance) {
+    this.current = utterance;
+    utterance.onstart?.();
+    setTimeout(() => {
+      if (this.current !== utterance) return;
+      this.current = null;
+      utterance.onend?.();
+    }, 10);
+  }
+};
+
 const context = {
   console,
   navigator: { language: "en-IN" },
+  SpeechSynthesisUtterance: FakeSpeechSynthesisUtterance,
   document: {
     getElementById: getElement,
     createElement: (tagName) => new FakeElement(tagName),
@@ -58,6 +114,8 @@ const context = {
     querySelectorAll: () => []
   },
   window: {
+    SpeechRecognition: FakeSpeechRecognition,
+    speechSynthesis: fakeSpeechSynthesis,
     setTimeout,
     clearTimeout
   },
@@ -90,7 +148,13 @@ assert.match(html, /<link rel="stylesheet" href="styles\.css">/);
 assert.match(html, /id="micButton"/);
 assert.match(html, /id="progressPanel"/);
 assert.match(html, /href="tel:112"/);
+assert.match(html, /Starting microphone/);
 assert.ok(css.length > 5000, "Expected complete responsive styles");
+
+assert.match(source, /await speakResponse\(assistantResponse\)/);
+assert.match(source, /scheduleAutomaticListening\(500\)/);
+assert.match(source, /Microphone on—speak anytime/);
+assert.match(source, /if \(sending \|\| isSpeaking \|\| microphonePermissionBlocked\) return;/);
 
 for (const forbidden of [/fetch\s*\(/i, /\/api\/chat/i, /\{\{/, /flask/i]) {
   assert.doesNotMatch(html + source, forbidden);
@@ -128,4 +192,16 @@ assert.equal(summary.title, "Wellness check complete");
 assert.match(summary.reply, /rule-based summary/i);
 assert.equal(app.sessionState().active, false);
 
-console.log("CarePath static checks passed: HTML/CSS/JS, safety routing, and guided wellness flow.");
+await new Promise((resolve) => setTimeout(resolve, 550));
+assert.equal(recognitionInstance.active, true, "Microphone should start automatically after page load");
+assert.equal(getElement("voiceStatus").textContent, "Microphone on—speak anytime");
+
+recognitionInstance.emitResult("I have a headache");
+assert.equal(recognitionInstance.active, false, "Microphone should stop while an answer is prepared");
+assert.match(getElement("voiceStatus").textContent, /Microphone paused/i);
+
+await new Promise((resolve) => setTimeout(resolve, 700));
+assert.equal(recognitionInstance.active, true, "Microphone should restart after the spoken answer finishes");
+assert.ok(recognitionInstance.startCount >= 2, "Expected initial listening and automatic restart");
+
+console.log("CarePath checks passed: safety routing, guided wellness flow, and automatic microphone lifecycle.");

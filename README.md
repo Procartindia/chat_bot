@@ -26,13 +26,19 @@ For voice input, use a browser that supports `SpeechRecognition` or
 use the browser provider's online speech service. If it is unavailable, every
 question can still be answered with the on-screen buttons or keyboard.
 
+The page starts listening automatically after it loads. When an answer is heard,
+the microphone pauses while CarePath prepares and speaks its response, then starts
+listening again. Browser security may require one tap on the microphone button the
+first time so the user can grant permission.
+
 ## Implemented synopsis functions
 
 - Mobile-friendly welcome and conversation screen.
 - Five-question guided wellness interaction with progress.
 - Yes, No, Not sure, Repeat, Restart, and End controls.
 - Browser speech synthesis for spoken questions and suggestions.
-- Browser speech recognition where supported.
+- Automatic browser speech recognition where supported, with pause-during-answer
+  and resume-after-answer behavior.
 - Local JavaScript question data, state, and rule-based recommendations.
 - Free-text guidance for common symptom, medicine, mental-wellbeing, and appointment
   topics.
